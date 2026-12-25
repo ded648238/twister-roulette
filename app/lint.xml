@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Версии зафиксированы осознанно: окружение сборки проверено на AGP 8.13.2,
+         Gradle 8.13, Compose BOM 2024.12.01 и lifecycle 2.9.4. -->
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+    <issue id="AndroidGradlePluginVersion" severity="ignore" />
+
+    <!-- Адаптивная иконка лежит в mipmap-anydpi-v26 (как в соседних проектах):
+         перенос в mipmap-anydpi без квалификатора ломает aapt2 при minSdk 26. -->
+    <issue id="ObsoleteSdkInt" severity="ignore" />
+</lint>
