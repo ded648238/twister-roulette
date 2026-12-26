@@ -35,9 +35,12 @@ class ResultOverlayTest {
         move: TwisterMove = moveOf(Limb.LEFT_FOOT, TwisterColor.YELLOW),
         voiceState: VoiceState = VoiceState.READY,
         voiceEnabled: Boolean = true,
+        autoSpinEnabled: Boolean = false,
+        nextAutoSpinAtElapsedMs: Long? = null,
         onDismiss: () -> Unit = {},
         onSpinAgain: () -> Unit = {},
         onRepeatVoice: () -> Unit = {},
+        onDisableAutoSpin: () -> Unit = {},
     ) {
         composeRule.setContent {
             TwisterTheme {
@@ -49,6 +52,9 @@ class ResultOverlayTest {
                     onDismiss = onDismiss,
                     onSpinAgain = onSpinAgain,
                     onRepeatVoice = onRepeatVoice,
+                    autoSpinEnabled = autoSpinEnabled,
+                    nextAutoSpinAtElapsedMs = nextAutoSpinAtElapsedMs,
+                    onDisableAutoSpin = onDisableAutoSpin,
                 )
             }
         }
@@ -107,5 +113,41 @@ class ResultOverlayTest {
         setOverlay(move = moveOf(Limb.RIGHT_HAND, TwisterColor.BLUE))
         composeRule.onNodeWithText("ПРАВАЯ РУКА").assertIsDisplayed()
         composeRule.onNodeWithText("СИНИЙ").assertIsDisplayed()
+    }
+
+    @Test
+    fun resultOverlay_autoChipShowsCountdownAndDisablesWithoutClosing() {
+        var disabled = 0
+        var dismiss = 0
+        setOverlay(
+            autoSpinEnabled = true,
+            nextAutoSpinAtElapsedMs = SystemClock.elapsedRealtime() + 12_000L,
+            onDisableAutoSpin = { disabled++ },
+            onDismiss = { dismiss++ },
+        )
+
+        composeRule.onNodeWithText("АВТО · через", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Выключить авто прокрутку").performClick()
+
+        assertEquals(1, disabled)
+        assertEquals(0, dismiss)
+    }
+
+    @Test
+    fun resultOverlay_autoChipShowsAfterClosingWhenDeadlinePassed() {
+        setOverlay(
+            autoSpinEnabled = true,
+            nextAutoSpinAtElapsedMs = SystemClock.elapsedRealtime() - 1_000L,
+        )
+
+        composeRule.onNodeWithText("АВТО · после закрытия").assertIsDisplayed()
+    }
+
+    @Test
+    fun resultOverlay_hidesAutoChipWhenAutoOff() {
+        setOverlay()
+
+        composeRule.onNodeWithText("АВТО", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Выключить авто прокрутку").assertDoesNotExist()
     }
 }

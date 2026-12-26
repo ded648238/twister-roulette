@@ -79,11 +79,21 @@ fun ResultOverlay(
     onDismiss: () -> Unit,
     onSpinAgain: () -> Unit,
     onRepeatVoice: () -> Unit,
+    autoSpinEnabled: Boolean = false,
+    nextAutoSpinAtElapsedMs: Long? = null,
+    onDisableAutoSpin: () -> Unit = {},
 ) {
     val base = Color(move.color.argb)
     val darkText = base.luminance() > 0.55f
     val content = if (darkText) Color(0xFF231800) else Color.White
     val soft = content.copy(alpha = 0.80f)
+
+    val autoSecondsLeft = rememberCountdownSeconds(nextAutoSpinAtElapsedMs)
+    val autoSpinLabel = when {
+        nextAutoSpinAtElapsedMs == null -> "АВТО"
+        autoSecondsLeft > 0 -> "АВТО · через $autoSecondsLeft с"
+        else -> "АВТО · после закрытия"
+    }
 
     var progress by remember(deadlineElapsedMs) { mutableFloatStateOf(1f) }
     var secondsLeft by remember(deadlineElapsedMs) {
@@ -157,7 +167,18 @@ fun ResultOverlay(
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (autoSpinEnabled) {
+                    AutoSpinChip(
+                        label = autoSpinLabel,
+                        contentColor = content,
+                        onDisable = onDisableAutoSpin,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
                 Surface(
                     shape = CircleShape,
                     color = content.copy(alpha = 0.14f),
@@ -347,6 +368,49 @@ fun ResultOverlay(
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+/** Чип авторежима на заставке: показывает время до следующей прокрутки и выключает авто по тапу. */
+@Composable
+private fun AutoSpinChip(
+    label: String,
+    contentColor: Color,
+    onDisable: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = contentColor.copy(alpha = 0.14f),
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClickLabel = "Выключить авто прокрутку",
+                onClick = onDisable,
+            ),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                color = contentColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Выключить авто прокрутку",
+                tint = contentColor.copy(alpha = 0.85f),
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }

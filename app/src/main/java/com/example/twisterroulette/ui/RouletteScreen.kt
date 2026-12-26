@@ -8,6 +8,8 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,15 +24,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -68,11 +76,16 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.twisterroulette.audio.VoiceState
+import com.example.twisterroulette.game.GameSettings
 import com.example.twisterroulette.game.GameViewModel
 import com.example.twisterroulette.game.TwisterColor
 import com.example.twisterroulette.game.TwisterMove
@@ -83,6 +96,8 @@ fun RouletteScreen(viewModel: GameViewModel) {
     val voiceEnabled by viewModel.voiceEnabled.collectAsStateWithLifecycle()
     val soundsEnabled by viewModel.soundsEnabled.collectAsStateWithLifecycle()
     val vibrationEnabled by viewModel.vibrationEnabled.collectAsStateWithLifecycle()
+    val autoSpinEnabled by viewModel.autoSpinEnabled.collectAsStateWithLifecycle()
+    val autoSpinIntervalSec by viewModel.autoSpinIntervalSec.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -90,6 +105,20 @@ fun RouletteScreen(viewModel: GameViewModel) {
     val view = LocalView.current
     val context = LocalContext.current
     val rotationProvider = remember(viewModel) { { viewModel.rotation } }
+
+    // Пока приложение в фоне, авто прокрутка не запускается; при возврате продолжаем.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
+                Lifecycle.Event.ON_START -> viewModel.onAppForegrounded()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // На жёлтом фоне результата иконки системных баров делаем тёмными.
     val lightSystemBars = ui.showResult && ui.result?.color == TwisterColor.YELLOW
@@ -101,8 +130,8 @@ fun RouletteScreen(viewModel: GameViewModel) {
         }
     }
 
-    // Экран не гаснет, пока крутится колесо или висит результат.
-    val keepScreenOn = ui.isSpinning || ui.showResult
+    // Экран не гаснет, пока крутится колесо, висит результат или включена авто прокрутка.
+    val keepScreenOn = ui.isSpinning || ui.showResult || autoSpinEnabled
     DisposableEffect(keepScreenOn) {
         view.keepScreenOn = keepScreenOn
         onDispose { view.keepScreenOn = false }
@@ -112,6 +141,15 @@ fun RouletteScreen(viewModel: GameViewModel) {
         if (vibrationEnabled) {
             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
+    }
+
+    val autoSecondsLeft = rememberCountdownSeconds(ui.nextAutoSpinAtElapsedMs)
+    val statusText = when {
+        ui.isSpinning -> "Колесо замедляется…"
+        autoSpinEnabled && ui.nextAutoSpinAtElapsedMs == null -> "Авто прокрутка включена"
+        autoSpinEnabled && autoSecondsLeft > 0 -> "Следующая прокрутка через $autoSecondsLeft с"
+        autoSpinEnabled -> "Следующая прокрутка сейчас…"
+        else -> "Нажми на колесо или кнопку"
     }
 
     // Отдельный отклик в момент выпадения результата.
@@ -166,12 +204,19 @@ fun RouletteScreen(viewModel: GameViewModel) {
                     .weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-                // Слот результата и кнопка всегда примыкают к колесу, а вся группа
-                // центрируется по высоте — на высоких экранах не остаётся разрыва.
-                val controlsHeight = 4.dp + 72.dp + 10.dp + 66.dp + 10.dp + 22.dp + 8.dp
+                // Слот результата, кнопка, панель авто прокрутки и подсказка всегда
+                // примыкают к колесу, а вся группа центрируется по высоте — на высоких
+                // экранах не остаётся разрыва.
+                val controlsHeight = 4.dp + ResultSlotHeight + 10.dp + SpinButtonHeight +
+                    8.dp + AutoSpinPanelHeight + 8.dp + StatusLineHeight + 8.dp
                 val wheelSize = minOf(maxWidth, maxHeight - controlsHeight)
                     .coerceIn(140.dp, 400.dp)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     RouletteWheel(
                         rotation = rotationProvider,
                         spinning = ui.isSpinning,
@@ -184,12 +229,27 @@ fun RouletteScreen(viewModel: GameViewModel) {
                     ResultSlot(move = ui.result.takeIf { !ui.showResult })
                     Spacer(Modifier.height(10.dp))
                     SpinButton(spinning = ui.isSpinning, onClick = doSpin)
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
+                    AutoSpinPanel(
+                        enabled = autoSpinEnabled,
+                        intervalSec = autoSpinIntervalSec,
+                        onEnabledChange = { enabled ->
+                            tapHaptic()
+                            viewModel.setAutoSpinEnabled(enabled)
+                        },
+                        onIntervalChange = { seconds ->
+                            tapHaptic()
+                            viewModel.setAutoSpinIntervalSec(seconds)
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        text = if (ui.isSpinning) "Колесо замедляется…" else "Нажми на колесо или кнопку",
+                        text = statusText,
                         color = TextSecondary.copy(alpha = 0.85f),
                         fontSize = 13.sp,
                         textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier.height(StatusLineHeight),
                     )
                     Spacer(Modifier.height(8.dp))
                 }
@@ -203,6 +263,12 @@ fun RouletteScreen(viewModel: GameViewModel) {
                     deadlineElapsedMs = ui.resultDeadlineElapsedMs,
                     voiceEnabled = voiceEnabled,
                     voiceState = voiceState,
+                    autoSpinEnabled = autoSpinEnabled,
+                    nextAutoSpinAtElapsedMs = ui.nextAutoSpinAtElapsedMs,
+                    onDisableAutoSpin = {
+                        tapHaptic()
+                        viewModel.setAutoSpinEnabled(false)
+                    },
                     onDismiss = { viewModel.dismissResult() },
                     onSpinAgain = {
                         tapHaptic()
@@ -236,6 +302,11 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is ContextWrapper -> baseContext.findActivity()
     else -> null
 }
+
+private val ResultSlotHeight: Dp = 72.dp
+private val SpinButtonHeight: Dp = 66.dp
+private val AutoSpinPanelHeight: Dp = 96.dp
+private val StatusLineHeight: Dp = 20.dp
 
 @Composable
 private fun BackgroundGlow(modifier: Modifier = Modifier) {
@@ -318,7 +389,7 @@ private fun ResultSlot(move: TwisterMove?) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(72.dp),
+            .height(ResultSlotHeight),
         contentAlignment = Alignment.Center,
     ) {
         if (move != null) {
@@ -382,13 +453,137 @@ private fun UnderWheelResult(move: TwisterMove) {
 }
 
 @Composable
+private fun AutoSpinPanel(
+    enabled: Boolean,
+    intervalSec: Int,
+    onEnabledChange: (Boolean) -> Unit,
+    onIntervalChange: (Int) -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(AutoSpinPanelHeight),
+        shape = RoundedCornerShape(22.dp),
+        color = Color.White.copy(alpha = 0.06f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .toggleable(
+                        value = enabled,
+                        role = Role.Switch,
+                        onValueChange = onEnabledChange,
+                    )
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Timer,
+                    contentDescription = null,
+                    tint = if (enabled) Gold else TextSecondary.copy(alpha = 0.85f),
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Авто прокрутка",
+                    color = TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.weight(1f))
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = null,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color(0xFF241800),
+                        checkedTrackColor = Gold,
+                        uncheckedThumbColor = TextSecondary,
+                        uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
+                        uncheckedBorderColor = Color.White.copy(alpha = 0.25f),
+                    ),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Интервал",
+                    color = TextSecondary.copy(alpha = 0.9f),
+                    fontSize = 13.sp,
+                )
+                Spacer(Modifier.weight(1f))
+                IntervalStepButton(
+                    icon = Icons.Rounded.Remove,
+                    contentDescription = "Уменьшить интервал",
+                    enabled = intervalSec > GameSettings.AUTO_SPIN_MIN_SEC,
+                    onClick = { onIntervalChange(intervalSec - GameSettings.AUTO_SPIN_STEP_SEC) },
+                )
+                Text(
+                    text = "$intervalSec с",
+                    color = if (enabled) Gold else TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(min = 58.dp),
+                )
+                IntervalStepButton(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = "Увеличить интервал",
+                    enabled = intervalSec < GameSettings.AUTO_SPIN_MAX_SEC,
+                    onClick = { onIntervalChange(intervalSec + GameSettings.AUTO_SPIN_STEP_SEC) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IntervalStepButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = Color.White.copy(alpha = if (enabled) 0.10f else 0.04f),
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (enabled) TextPrimary else TextSecondary.copy(alpha = 0.35f),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun SpinButton(spinning: Boolean, onClick: () -> Unit) {
     Button(
         onClick = onClick,
         enabled = !spinning,
         modifier = Modifier
             .fillMaxWidth()
-            .height(66.dp),
+            .height(SpinButtonHeight),
         shape = RoundedCornerShape(22.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Gold,

@@ -23,15 +23,23 @@ enum class VoiceState {
     UNAVAILABLE,
 }
 
+/** Интерфейс озвучки, чтобы ViewModel можно было тестировать с подменным голосом. */
+interface Announcer {
+    val state: StateFlow<VoiceState>
+    fun speak(text: String)
+    fun stop()
+    fun release()
+}
+
 /**
  * Локальная озвучка результата через системный Android TextToSpeech (без сети).
  * Если TTS ещё не готов, последняя фраза запоминается и произносится после init.
  */
-class VoiceAnnouncer(context: Context) {
+class VoiceAnnouncer(context: Context) : Announcer {
 
     private val appContext = context.applicationContext
     private val _state = MutableStateFlow(VoiceState.INITIALIZING)
-    val state: StateFlow<VoiceState> = _state.asStateFlow()
+    override val state: StateFlow<VoiceState> = _state.asStateFlow()
 
     private var tts: TextToSpeech? = null
     private var pendingText: String? = null
@@ -103,7 +111,7 @@ class VoiceAnnouncer(context: Context) {
     }
 
     /** Произнести фразу, перебив текущую. */
-    fun speak(text: String) {
+    override fun speak(text: String) {
         if (released) return
         when (_state.value) {
             VoiceState.INITIALIZING -> pendingText = text
@@ -127,7 +135,7 @@ class VoiceAnnouncer(context: Context) {
     }
 
     /** Остановить текущую речь (например, при досрочном закрытии результата). */
-    fun stop() {
+    override fun stop() {
         pendingText = null
         try {
             tts?.stop()
@@ -135,7 +143,7 @@ class VoiceAnnouncer(context: Context) {
         }
     }
 
-    fun release() {
+    override fun release() {
         released = true
         pendingText = null
         try {
