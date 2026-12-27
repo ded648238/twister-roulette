@@ -6,18 +6,17 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -69,7 +68,6 @@ fun RouletteWheel(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(CircleShape)
                 .clickable(
                     interactionSource = interaction,
                     indication = null,
@@ -104,17 +102,33 @@ private fun DrawScope.drawWheel(
 ) {
     val d = size.minDimension
     val center = Offset(size.width / 2f, size.height / 2f)
-    val baseR = d / 2f - 1.dp.toPx()
+    val baseR = d / 2f - 5.dp.toPx()
     val bandW = d * 0.036f
     val activeBandW = bandW * 1.6f
     val ringMid = baseR - activeBandW / 2f - 1.dp.toPx()
     val fieldR = ringMid - bandW / 2f
 
+    // Мягкое свечение вокруг колеса.
+    drawCircle(
+        brush = Brush.radialGradient(
+            colorStops = arrayOf(
+                0.72f to Color.Transparent,
+                0.86f to Violet.copy(alpha = 0.22f),
+                0.94f to Gold.copy(alpha = 0.10f),
+                1f to Color.Transparent,
+            ),
+            center = center,
+            radius = d / 2f,
+        ),
+        radius = d / 2f,
+        center = center,
+    )
+
     // Тень под колесом.
     drawCircle(
-        color = Color(0x99000000),
+        color = Color(0xAA000000),
         radius = baseR,
-        center = center + Offset(0f, 5.dp.toPx()),
+        center = center + Offset(0f, 3.5.dp.toPx()),
     )
 
     // Тёмная дорожка под цветными секторами.
@@ -130,6 +144,12 @@ private fun DrawScope.drawWheel(
         center = center,
         style = Stroke(width = 1.5.dp.toPx()),
     )
+    drawCircle(
+        color = Color.White.copy(alpha = 0.15f),
+        radius = baseR - 0.8.dp.toPx(),
+        center = center,
+        style = Stroke(width = 1.dp.toPx()),
+    )
 
     // Внутреннее поле квадрантов.
     drawCircle(
@@ -140,6 +160,14 @@ private fun DrawScope.drawWheel(
         ),
         radius = fieldR,
         center = center,
+    )
+
+    // Тонкий световой контур внутреннего поля.
+    drawCircle(
+        color = Color.White.copy(alpha = 0.10f),
+        radius = fieldR,
+        center = center,
+        style = Stroke(width = 1.dp.toPx()),
     )
 
     // Пунктирные оси квадрантов, как у классического спиннера.
@@ -173,6 +201,16 @@ private fun DrawScope.drawWheel(
     val activeIndex = WheelMath.sectorAtNeedle(needleDeg)
     val sectorRect = Rect(center = center, radius = ringMid)
     val gapDeg = 1.7f
+    val activeMove = WheelMath.moves[activeIndex]
+    drawArc(
+        color = Color(activeMove.color.argb).copy(alpha = 0.28f),
+        startAngle = WheelMath.TOP_DEG + activeMove.index * WheelMath.SWEEP_DEG + gapDeg,
+        sweepAngle = WheelMath.SWEEP_DEG - 2f * gapDeg,
+        useCenter = false,
+        topLeft = sectorRect.topLeft,
+        size = sectorRect.size,
+        style = Stroke(width = activeBandW + 5.dp.toPx(), cap = StrokeCap.Butt),
+    )
     WheelMath.moves.forEach { move ->
         val active = move.index == activeIndex
         drawArc(
@@ -245,6 +283,12 @@ private fun DrawScope.drawWheel(
         style = Stroke(width = 1.5.dp.toPx()),
     )
     drawCircle(
+        color = Color.White.copy(alpha = 0.12f),
+        radius = hubR * 1.8f,
+        center = center,
+        style = Stroke(width = 1.dp.toPx()),
+    )
+    drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(Color(0xFFFFEDB0), GoldDeep),
             center = Offset(center.x - hubR * 0.3f, center.y - hubR * 0.3f),
@@ -272,6 +316,11 @@ private fun DrawScope.drawQuadrantLabels(
         fontSize = labelSize,
         lineHeight = lineHeight,
         fontWeight = FontWeight.Black,
+        shadow = Shadow(
+            color = Color.Black.copy(alpha = 0.45f),
+            offset = Offset(0f, 1.5f),
+            blurRadius = 3f,
+        ),
     )
     val kindStyle = sideStyle.copy(
         color = TextPrimary.copy(alpha = 0.80f),
